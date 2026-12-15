@@ -67,10 +67,13 @@ export interface VehicleRig {
   dispose(): void;
 }
 
-const glassMat = () => new THREE.MeshPhongMaterial({ color: 0x1e2a33, shininess: 100, specular: 0x8899aa });
-const chromeMat = () => new THREE.MeshPhongMaterial({ color: 0xdadde0, shininess: 120, specular: 0xffffff });
+// Reflective finishes: these mirror the scene's environment map (see world/reflections.ts).
+/** Metallic paint under a glossy clear coat. */
+const paintMat = (color: string) => new THREE.MeshPhysicalMaterial({ color, metalness: 0.5, roughness: 0.34, clearcoat: 0.3, clearcoatRoughness: 0.05 });
+const glassMat = () => new THREE.MeshStandardMaterial({ color: 0x2a3640, metalness: 0.7, roughness: 0.08 });
+const chromeMat = () => new THREE.MeshStandardMaterial({ color: 0xe4e7ea, metalness: 1, roughness: 0.12 });
 const tyreMat = new THREE.MeshLambertMaterial({ color: 0x1b1b1b });
-const hubMat = new THREE.MeshPhongMaterial({ color: 0xc9ccd0, shininess: 60 });
+const hubMat = new THREE.MeshStandardMaterial({ color: 0xc9ccd0, metalness: 0.9, roughness: 0.3 });
 const blackMat = new THREE.MeshLambertMaterial({ color: 0x222222 });
 const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff6d8 });
 const tailMat = new THREE.MeshBasicMaterial({ color: 0xc81e1e });
@@ -170,8 +173,8 @@ export function buildCar(id: CarModelId, paint: CarPaint, decal: DecalId): Vehic
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  const bodyMat = new THREE.MeshPhongMaterial({ color: paint.body, shininess: 70, specular: 0x666666 });
-  const accentMat = new THREE.MeshPhongMaterial({ color: paint.accent, shininess: 60, specular: 0x444444 });
+  const bodyMat = paintMat(paint.body);
+  const accentMat = paintMat(paint.accent);
   const wheels: THREE.Object3D[] = [];
   const steerWheels: THREE.Object3D[] = [];
   const driverSlot = new THREE.Group();
@@ -383,7 +386,7 @@ function buildTrafficDetailed(kind: TrafficKind, color: string): THREE.Group {
     g.userData.wheels = rig.wheels;
     return g;
   }
-  const bodyMat = new THREE.MeshPhongMaterial({ color, shininess: 60, specular: 0x555555 });
+  const bodyMat = paintMat(color);
   const wheels: THREE.Object3D[] = [];
   const addW = (x: number, z: number, r: number) => { const w = wheel(r, 0.26); w.position.set(x, r, z); g.add(w); wheels.push(w); };
   if (kind === 'bus') {

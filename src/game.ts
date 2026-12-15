@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { loadMap, MapData } from './map';
 import { buildWorld, World } from './world/world';
+import { applySkyReflections } from './world/reflections';
 import { CarState, stepCar, FIXED_DT, PhysicsEnv, nearestRoadPose, CarInput, NO_INPUT } from './physics';
 import { Course, CourseProps, buildCourseProps, installRamps, RaceSession, ringInstances, Ring, formatTime } from './race';
 import { CameraRig } from './camera';
@@ -155,6 +156,7 @@ export class Game {
     let stepN = 0;
     this.world = await buildWorld(this.map, (label) => ui.loading(label, 0.42 + 0.12 * stepN++));
     const w = this.world;
+    applySkyReflections(this.renderer, w.scene, w.sky);
     this.env = { surfaces: w.surfaces, walls: w.walls, roads: w.roads, areas: w.areas, bounds: this.map.bounds };
     ui.loading('Marking the race routes', 0.9);
     await new Promise((r) => { requestAnimationFrame(r); setTimeout(r, 50); });
