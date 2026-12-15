@@ -141,8 +141,9 @@ export class Traffic {
       v.s += v.v * dt;
       if (v.s >= l.len) {
         if (!l.next.length) { this.release(v); this.vehicles.splice(i, 1); continue; }
-        v.s -= l.len;
-        v.lane = l.next[Math.floor(rnd() * l.next.length)];
+        const link = l.next[Math.floor(rnd() * l.next.length)];
+        v.s = link.s + (v.s - l.len);
+        v.lane = link.lane;
       }
       const L = this.lanes[v.lane];
       const k = laneIndexAt(L, v.s);
