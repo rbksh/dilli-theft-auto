@@ -43,7 +43,8 @@ Races are defined in `tools/courses.json`.
 Famous places can replace the generic blocks generated from map data:
 
 1. Put a `.glb` in `public/models/` (metres, Y up, north is −Z, origin at ground
-   level), or write a function that builds the model.
+   level), or write a function that builds the model, like
+   `src/world/models/safdarjung-tomb.ts`.
 2. Add an entry to `src/world/landmark-registry.ts` with its latitude, longitude,
    model and `clear`, the radius in metres where generic buildings are left out.
 

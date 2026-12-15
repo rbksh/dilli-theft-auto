@@ -1,6 +1,7 @@
 // Landmarks that replace the generic blocks generated from map data.
 // To contribute one, add an entry here: see "Add a landmark" in the README.
 import type * as THREE from 'three';
+import { safdarjungTomb } from './models/safdarjung-tomb';
 
 export interface LandmarkDef {
   id: string;
@@ -21,4 +22,6 @@ export interface LandmarkDef {
   solids?: [x: number, z: number, w: number, d: number, h: number][];
 }
 
-export const LANDMARKS: LandmarkDef[] = [];
+export const LANDMARKS: LandmarkDef[] = [
+  { id: 'safdarjungTomb', name: 'Safdarjung’s Tomb', lat: 28.58924, lon: 77.2106, model: safdarjungTomb, clear: 12, solids: [[0, 0, 33.5, 33.5, 28]] },
+];
