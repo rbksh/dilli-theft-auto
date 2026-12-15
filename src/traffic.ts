@@ -16,6 +16,8 @@ interface Vehicle {
   s: number; v: number; vmax: number; kind: TrafficKind; obj: THREE.Group;
   x: number; z: number; yaw: number; vx: number; vz: number; stop: number; honked: number; len: number;
   lastHit: number; touch: number;
+  /** Seconds spent blocked by other traffic; negative while pushing through. */
+  wait: number;
 }
 interface Cow { x: number; z: number; yaw: number; nudge: number }
 
@@ -103,7 +105,7 @@ export class Traffic {
       const obj = this.take(K.kind, color);
       obj.userData.color = color;
       const vmax = l.speed * (K.kind === 'auto' ? 0.85 : K.kind === 'bus' ? 0.8 : 1) * (0.85 + rnd() * 0.3);
-      this.vehicles.push({ path: l, turning: false, link: pickLink(l, rnd), s, v: vmax * 0.8, vmax, kind: K.kind, obj, x: l.x[i], z: l.z[i], yaw: 0, vx: 0, vz: 0, stop: 0, honked: 0, len: K.kind === 'bus' ? 11.5 : K.kind === 'auto' ? 2.8 : 4.3, lastHit: -1e9, touch: 0 });
+      this.vehicles.push({ path: l, turning: false, link: pickLink(l, rnd), s, v: vmax * 0.8, vmax, kind: K.kind, obj, x: l.x[i], z: l.z[i], yaw: 0, vx: 0, vz: 0, stop: 0, honked: 0, len: K.kind === 'bus' ? 11.5 : K.kind === 'auto' ? 2.8 : 4.3, lastHit: -1e9, touch: 0, wait: 0 });
       return;
     }
   }
@@ -152,7 +154,19 @@ export class Traffic {
         if (ahead > 0 && side < 2.6) gap = Math.min(gap, ahead - len / 2 - v.len / 2);
       };
       if (player) check(player.x, player.z, 4.3);
-      for (const o of this.vehicles) if (o !== v && Math.abs(o.x - v.x) < 30 && Math.abs(o.z - v.z) < 30) check(o.x, o.z, o.len);
+      const playerGap = gap;
+      for (const o of this.vehicles) {
+        if (o === v || Math.abs(o.x - v.x) > 30 || Math.abs(o.z - v.z) > 30) continue;
+        const along = fx * -Math.sin(o.yaw) + fz * -Math.cos(o.yaw);
+        // Oncoming vehicles keep to their own lane, even on streets too narrow to tell.
+        if (along < -0.5) continue;
+        // After a stand-off at a junction, squeeze past cross traffic but never through the queue ahead.
+        if (v.wait < 0 && along < 0.7) continue;
+        check(o.x, o.z, o.len);
+      }
+      if (v.wait < 0) v.wait = Math.min(0, v.wait + dt);
+      else if (v.v < 0.3 && gap < 4 && gap < playerGap) { v.wait += dt; if (v.wait > 2 + v.vmax * 0.1) v.wait = -3; }
+      else v.wait = 0;
       let target = v.vmax;
       // Slow down for the turn ahead, and stay slow through it.
       if (v.turning) target = Math.min(target, v.path.speed);
