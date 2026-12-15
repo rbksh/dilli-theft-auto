@@ -350,23 +350,35 @@ export function animateRig(rig: VehicleRig, s: { wheelSpin: number; steerVis: nu
 
 export type TrafficKind = 'auto' | 'bus' | 'hatch' | 'sedan' | 'taxi';
 
-const trafficCache = new Map<string, THREE.BufferGeometry>();
-const trafficMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const trafficCache = new Map<string, { matte: THREE.BufferGeometry; gloss: THREE.BufferGeometry }>();
+const trafficMatte = new THREE.MeshLambertMaterial({ vertexColors: true });
+const trafficGloss = new THREE.MeshStandardMaterial({ vertexColors: true, metalness: 0.5, roughness: 0.3 });
 
-/** Traffic vehicles are baked into a single mesh each: one draw call per vehicle. */
+/** Bakes the reflective parts (paint, glass, chrome) or the matte rest of a model. */
+function bakeFinish(src: THREE.Object3D, gloss: boolean) {
+  src.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh) m.userData.keep = !!(m.material as THREE.MeshStandardMaterial).isMeshStandardMaterial !== gloss;
+  });
+  const geo = bakeVertexColored(src, src)!;
+  geo.computeBoundingSphere();
+  return geo;
+}
+
+/** Traffic vehicles are baked into two meshes each, matte and glossy: two draw calls per vehicle. */
 export function buildTraffic(kind: TrafficKind, color: string): THREE.Group {
   const key = `${kind}|${color}`;
   let geo = trafficCache.get(key);
   if (!geo) {
     const src = buildTrafficDetailed(kind, color);
-    geo = bakeVertexColored(src, src)!;
-    geo.computeBoundingSphere();
+    geo = { matte: bakeFinish(src, false), gloss: bakeFinish(src, true) };
     trafficCache.set(key, geo);
   }
   const g = new THREE.Group();
-  const m = new THREE.Mesh(geo, trafficMat);
-  m.castShadow = true;
-  g.add(m);
+  for (const m of [new THREE.Mesh(geo.matte, trafficMatte), new THREE.Mesh(geo.gloss, trafficGloss)]) {
+    m.castShadow = true;
+    g.add(m);
+  }
   g.userData.wheels = [];
   return g;
 }
