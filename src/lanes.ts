@@ -66,13 +66,14 @@ function reversed(p: number[]) {
 }
 
 /** A lane together with the centreline it was offset from (vertex for vertex). */
-interface Source { lane: Lane; centre: number[]; half: number }
+interface Source { lane: Lane; centre: number[]; half: number; twoWay: boolean }
 
-export function buildLanes(roads: Road[]): Lane[] {
+/** `elevated` tells which roads run on a flyover deck; traffic stays on the ground. */
+export function buildLanes(roads: Road[], elevated: (road: number) => boolean): Lane[] {
   const sources: Source[] = [];
-  for (const r of roads) {
-    if (r.t > ROAD_TYPE.minor || r.b) continue;
-    if (r.p.length < 4) continue;
+  roads.forEach((r, ri) => {
+    if (r.t > ROAD_TYPE.minor || elevated(ri)) return;
+    if (r.p.length < 4) return;
     const speed = r.t <= 2 ? 13 : r.t === 3 ? 11 : 8;
     const add = (centre: number[], off: number) => {
       const q = off ? offsetPolyline(centre, off) : centre;
@@ -81,15 +82,36 @@ export function buildLanes(roads: Road[]): Lane[] {
       const cum = lengths(x, z), len = cum[cum.length - 1];
       // Short pieces stay in: they are often the link between two junctions.
       if (len < 1) return;
-      sources.push({ lane: { x, z, cum, len, exit: len, next: [], speed }, centre, half: r.w / 2 });
+      sources.push({ lane: { x, z, cum, len, exit: len, next: [], speed }, centre, half: r.w / 2, twoWay: r.o !== 1 && r.o !== -1 });
     };
     // Keep left: offset to the left of travel (negative = left).
     if (r.o === 1) add(r.p, r.w > 9 ? -r.w / 4 : 0);
     else if (r.o === -1) add(reversed(r.p), r.w > 9 ? -r.w / 4 : 0);
     else { add(r.p, -r.w / 4); add(reversed(r.p), -r.w / 4); }
-  }
+  });
   linkLanes(sources);
-  return sources.map((s) => s.lane);
+  const lanes = sources.map((s) => s.lane);
+  closeDeadEnds(lanes);
+  return lanes;
+}
+
+/**
+ * Removes links into lanes that lead nowhere (one-way stubs at the map edge), so a
+ * vehicle never drives into one. The lanes keep their places, without links.
+ */
+function closeDeadEnds(lanes: Lane[]) {
+  const into: number[][] = lanes.map(() => []);
+  lanes.forEach((l, i) => l.next.forEach((n) => into[n.lane].push(i)));
+  const dead = lanes.map((_, i) => i).filter((i) => !lanes[i].next.length);
+  while (dead.length) {
+    const d = dead.pop()!;
+    for (const i of into[d]) {
+      const l = lanes[i];
+      if (!l.next.length) continue;
+      l.next = l.next.filter((n) => n.lane !== d);
+      if (!l.next.length) dead.push(i);
+    }
+  }
 }
 
 /**
@@ -106,10 +128,11 @@ function linkLanes(sources: Source[]) {
       owner.push({ lane, seg: i / 2 });
     }
   });
-  for (const { lane: from, centre, half } of sources) {
+  sources.forEach(({ lane: from, centre, half, twoWay }) => {
     const ex = centre[centre.length - 2], ez = centre[centre.length - 1];
     const [d1x, d1z] = laneDir(from, from.len);
     let widest = half;
+    let back: LaneLink | undefined;
     index.query(ex, ez, JOIN, (id) => {
       const ax = index.ax[id], az = index.az[id], bx = index.bx[id], bz = index.bz[id];
       if (distToSeg(ex, ez, ax, az, bx, bz) > JOIN) return;
@@ -122,13 +145,14 @@ function linkLanes(sources: Source[]) {
       const s = at + Math.min(half + CLEARANCE, (to.len - at) * 0.45);
       // The same spot can match through both segments either side of a vertex, or through several cells.
       if (from.next.some((n) => n.lane === lane && Math.abs(n.s - s) < JOIN * 2)) return;
-      // Skip immediate U-turns.
       const [d2x, d2z] = laneDir(to, at);
       const cos = d1x * d2x + d1z * d2z;
-      if (cos < -0.6) return;
+      // No immediate U-turns, unless the street turns out to be a dead end.
+      if (cos < -0.6) { if (twoWay && at === 0) back ??= { lane, s, v: 3 }; return; }
       widest = Math.max(widest, sources[lane].half);
       from.next.push({ lane, s, v: 4.5 + 8.5 * Math.max(0, cos) ** 2 });
     });
+    if (!from.next.length && back) from.next.push(back);
     from.exit = from.len - Math.min(widest + CLEARANCE, from.len * 0.45);
-  }
+  });
 }

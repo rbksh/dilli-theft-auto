@@ -1,7 +1,7 @@
 // Delhi traffic: autos, buses, hatchbacks and taxis keeping left (India drives on
 // the left), plus a few unbothered cows. Vehicles live near the player only.
 import * as THREE from 'three';
-import type { MapData } from './map';
+import type { MapData, RoadNetwork } from './map';
 import { terrainHeight } from './terrain';
 import { buildLanes, laneDir, laneIndexAt, lanePoint, turnLane, Lane, LaneLink } from './lanes';
 import { buildTraffic, TrafficKind } from './vehicles/models';
@@ -40,9 +40,9 @@ export class Traffic {
 
   private cowMesh: THREE.InstancedMesh | null = null;
 
-  constructor(map: MapData) {
+  constructor(map: MapData, roads: RoadNetwork) {
     this.group.name = 'traffic';
-    this.lanes = buildLanes(map.roads);
+    this.lanes = buildLanes(map.roads, (road) => roads.deck.has(road));
     // Cows on verges, mostly in East Delhi and the older northern lanes (placed by the map build).
     for (let i = 0; i < map.cows.length; i += 3) this.cows.push({ x: map.cows[i], z: map.cows[i + 1], yaw: map.cows[i + 2], nudge: 0 });
     if (this.cows.length) {
@@ -88,6 +88,7 @@ export class Traffic {
   private spawn(fx: number, fz: number, rnd: () => number, avoid?: (x: number, z: number) => boolean) {
     for (let t = 0; t < 30; t++) {
       const l = this.lanes[Math.floor(rnd() * this.lanes.length)];
+      if (!l.next.length) continue;
       const s = rnd() * l.len;
       const i = laneIndexAt(l, s);
       const d = Math.hypot(l.x[i] - fx, l.z[i] - fz);
