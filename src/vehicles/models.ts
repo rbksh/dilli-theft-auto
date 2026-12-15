@@ -46,6 +46,16 @@ export const CAR_MODELS: { id: CarModelId; name: string; tag: string; paints: Ca
   },
 ];
 
+/** A player-mixed paint travels as its id, e.g. "c-ff8800-222222" (body, accent). */
+export const customPaintId = (body: string, accent: string) => `c-${body.slice(1)}-${accent.slice(1)}`.toLowerCase();
+
+/** The paint with this id: a custom mix, or one of the model's own (the first if unknown). */
+export function findPaint(model: { paints: CarPaint[] }, id: string): CarPaint {
+  const c = /^c-([0-9a-f]{6})-([0-9a-f]{6})$/.exec(id);
+  if (c) return { id, name: 'Custom', body: `#${c[1]}`, accent: `#${c[2]}` };
+  return model.paints.find((p) => p.id === id) ?? model.paints[0];
+}
+
 export const DECALS: { id: DecalId; name: string }[] = [
   { id: 'stripes', name: 'Kesari stripes' },
   { id: 'horn', name: 'Horn OK Please' },

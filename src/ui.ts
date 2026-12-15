@@ -1,7 +1,7 @@
 // DOM user interface: loading, landing page, race flow (play → driver → car),
 // pause, results, how-to-play, race picker, leaderboard and the in-race HUD.
 import { DRIVERS } from './vehicles/drivers';
-import { CAR_MODELS, DECALS, CarModelId, DecalId } from './vehicles/models';
+import { CAR_MODELS, DECALS, findPaint, customPaintId, CarModelId, DecalId } from './vehicles/models';
 import { prefs, savePrefs, bestTime, resetBest, IS_TOUCH, Graphics } from './store';
 import { formatTime } from './race';
 import type { Course } from './race';
@@ -214,6 +214,17 @@ export class UI {
     }
     if (step === 'car') this.renderPaints(wrap);
 
+    wrap.addEventListener('input', (e) => {
+      const box = (e.target as HTMLElement).closest('.custom-paint');
+      if (!box) return;
+      const value = (name: string) => ($(box as HTMLElement, `[name=${name}]`) as HTMLInputElement).value;
+      prefs.paint = customPaintId(value('body'), value('accent')); savePrefs();
+      wrap.querySelectorAll('[data-paint]').forEach((b) => b.classList.remove('on'));
+      box.classList.add('on');
+      const m = CAR_MODELS.find((x) => x.id === prefs.car) ?? CAR_MODELS[0];
+      this.showroom?.setPaint(findPaint(m, prefs.paint));
+      $(wrap, '.cn').textContent = `${m.name} · Custom`;
+    });
     wrap.addEventListener('click', (e) => {
       const t = (e.target as HTMLElement).closest('button') as HTMLButtonElement | null;
       if (!t) return;
@@ -250,7 +261,7 @@ export class UI {
       }
       if (t.dataset.paint) {
         prefs.paint = t.dataset.paint; savePrefs();
-        wrap.querySelectorAll('[data-paint]').forEach((b) => b.classList.toggle('on', b === t));
+        wrap.querySelectorAll('[data-paint], .custom-paint').forEach((b) => b.classList.toggle('on', b === t));
         this.refreshShowroom('car', wrap);
       }
       if (t.dataset.decal) {
@@ -272,12 +283,15 @@ export class UI {
   private renderPaints(wrap: HTMLElement) {
     const m = CAR_MODELS.find((x) => x.id === prefs.car)!;
     $(wrap, '.paints').innerHTML = m.paints.map((p) => `<button class="pill ${p.id === prefs.paint ? 'on' : ''}" data-paint="${p.id}"><span class="sw" style="background:linear-gradient(135deg, ${p.body} 55%, ${p.accent} 55%)"></span>${esc(p.name)}</button>`).join('');
+    const c = findPaint(m, prefs.paint);
+    $(wrap, '.paints').append(el(`<div class="pill custom-paint ${c.id.startsWith('c-') ? 'on' : ''}">Custom
+      <label>Body <input type="color" name="body" value="${c.body}"></label><label>Trim <input type="color" name="accent" value="${c.accent}"></label></div>`));
   }
 
   private refreshShowroom(focus: 'driver' | 'car', wrap: HTMLElement) {
     const d = DRIVERS.find((x) => x.id === prefs.driver) ?? DRIVERS[0];
     const m = CAR_MODELS.find((x) => x.id === prefs.car) ?? CAR_MODELS[0];
-    const p = m.paints.find((x) => x.id === prefs.paint) ?? m.paints[0];
+    const p = findPaint(m, prefs.paint);
     this.showroom?.setup(m.id, p, prefs.decal, d, focus);
     const dn = wrap.querySelector('.dn'); if (dn) dn.textContent = d.name;
     const dl = wrap.querySelector('.dl'); if (dl) dl.textContent = d.line;

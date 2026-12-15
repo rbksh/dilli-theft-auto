@@ -6,7 +6,7 @@ import type { Game } from './game';
 import type { RaceSession, RaceEvent } from './race';
 import { formatTime } from './race';
 import { prefs, savePrefs } from './store';
-import { buildCar, animateRig, CAR_MODELS, VehicleRig, DecalId } from './vehicles/models';
+import { findPaint, buildCar, animateRig, CAR_MODELS, VehicleRig, DecalId } from './vehicles/models';
 import { buildDriver, DRIVERS } from './vehicles/drivers';
 
 interface RoomPlayer { id: string; name: string; driver: string; car: string; paint: string; decal: string; ready: boolean; color: string; finish: number | null }
@@ -258,7 +258,7 @@ export class Multiplayer {
       if (ex && ex.key === key) continue;
       if (ex) this.removeRemote(p.id);
       const model = CAR_MODELS.find((m) => m.id === p.car) ?? CAR_MODELS[0];
-      const paint = model.paints.find((x) => x.id === p.paint) ?? model.paints[0];
+      const paint = findPaint(model, p.paint);
       const rig = buildCar(model.id, paint, (p.decal as DecalId) || 'none');
       rig.driverSlot.add(buildDriver(DRIVERS.find((d) => d.id === p.driver) ?? DRIVERS[0]));
       const label = nameSprite(p.name, p.color);

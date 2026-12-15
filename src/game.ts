@@ -12,7 +12,7 @@ import { GameAudio } from './audio';
 import { UI, HUD } from './ui';
 import { MapCanvas } from './minimap';
 import { prefs, savePrefs, bestTime, recordTime } from './store';
-import { buildCar, animateRig, CAR_MODELS, VehicleRig } from './vehicles/models';
+import { buildCar, animateRig, findPaint, CAR_MODELS, VehicleRig } from './vehicles/models';
 import { buildDriver, DRIVERS } from './vehicles/drivers';
 import { Traffic } from './traffic';
 import { Autopilot } from './autopilot';
@@ -229,7 +229,7 @@ export class Game {
   buildPlayer() {
     if (this.rig) { this.world.scene.remove(this.rig.root); this.rig.dispose(); }
     const m = CAR_MODELS.find((x) => x.id === prefs.car) ?? CAR_MODELS[0];
-    const p = m.paints.find((x) => x.id === prefs.paint) ?? m.paints[0];
+    const p = findPaint(m, prefs.paint);
     this.rig = buildCar(m.id, p, prefs.decal);
     const d = DRIVERS.find((x) => x.id === prefs.driver) ?? DRIVERS[0];
     this.rig.driverSlot.add(buildDriver(d));
