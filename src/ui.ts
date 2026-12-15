@@ -6,6 +6,7 @@ import { prefs, savePrefs, bestTime, resetBest, IS_TOUCH, Graphics } from './sto
 import { formatTime } from './race';
 import type { Course } from './race';
 import { Showroom } from './showroom';
+import { setLivery } from './vehicles/livery';
 
 const $ = <T extends HTMLElement = HTMLElement>(root: ParentNode, sel: string) => root.querySelector(sel) as T;
 function el(html: string): HTMLElement {
@@ -193,7 +194,7 @@ export class UI {
             <div class="opts">
               <div><div class="eyebrow">Car</div><div class="opt-row models">${CAR_MODELS.map((m) => `<button class="pill ${m.id === prefs.car ? 'on' : ''}" data-model="${m.id}">${esc(m.name)}</button>`).join('')}</div></div>
               <div><div class="eyebrow">Paint</div><div class="opt-row paints"></div></div>
-              <div><div class="eyebrow">Decal · optional</div><div class="opt-row">${DECALS.map((d) => `<button class="pill ${d.id === prefs.decal ? 'on' : ''}" data-decal="${d.id}">${esc(d.name)}</button>`).join('')}</div></div>
+              <div><div class="eyebrow">Decal · optional</div><div class="opt-row">${DECALS.map((d) => `<button class="pill ${d.id === prefs.decal ? 'on' : ''}" data-decal="${d.id}">${esc(d.name)}</button>`).join('')}<label class="pill livery ${prefs.decal === 'custom' ? 'on' : ''}"><span>Your image…</span><input type="file" accept="image/*"></label></div></div>
               ${mode === 'solo' ? `<div><div class="eyebrow">Race</div><div class="opt-row">${this.courses.map((co) => `<button class="pill course-pill ${co.id === prefs.course ? 'on' : ''}" data-course="${co.id}">${esc(co.name)}<small>${(co.length * co.laps / 1000).toFixed(1)} km${bestTime(co.id) ? ' · PB ' + formatTime(bestTime(co.id)) : ''}</small></button>`).join('')}</div></div>` : ''}
               <div><div class="eyebrow">Your name</div><input class="input nickname" maxlength="16" placeholder="Nickname" value="${esc(prefs.name)}" style="width:220px"></div>
               <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><button class="link" data-a="back" style="color:var(--teal)">← Back</button><button class="btn" data-a="go">${mode === 'solo' ? 'Start race ↗' : this.flowMode === 'join' ? `Join room ${esc(this.joinCode)} ↗` : 'Create room ↗'}</button></div>
@@ -214,6 +215,18 @@ export class UI {
     }
     if (step === 'car') this.renderPaints(wrap);
 
+    wrap.querySelector('.livery input')?.addEventListener('change', async (e) => {
+      const input = e.target as HTMLInputElement, file = input.files?.[0];
+      input.value = '';
+      if (!file) return;
+      const label = $(wrap, '.livery span');
+      try { await setLivery(file); } catch { label.textContent = 'Not an image, try another'; return; }
+      label.textContent = 'Your image…';
+      prefs.decal = 'custom'; savePrefs();
+      wrap.querySelectorAll('[data-decal]').forEach((b) => b.classList.remove('on'));
+      $(wrap, '.livery').classList.add('on');
+      this.showroom?.setDecal('custom');
+    });
     wrap.addEventListener('input', (e) => {
       const box = (e.target as HTMLElement).closest('.custom-paint');
       if (!box) return;
@@ -266,7 +279,7 @@ export class UI {
       }
       if (t.dataset.decal) {
         prefs.decal = t.dataset.decal as DecalId; savePrefs();
-        wrap.querySelectorAll('[data-decal]').forEach((b) => b.classList.toggle('on', b === t));
+        wrap.querySelectorAll('[data-decal], .livery').forEach((b) => b.classList.toggle('on', b === t));
         this.showroom?.setDecal(prefs.decal);
       }
       if (t.dataset.course) {

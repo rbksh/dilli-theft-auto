@@ -35,8 +35,9 @@ export class Multiplayer {
   get active() { return !!this.room; }
   get isHost() { return this.room?.host === this.you; }
 
+  /** A custom livery stays on this device, so others see the car without a decal. */
   private profile() {
-    return { name: prefs.name || 'Racer', driver: prefs.driver, car: prefs.car, paint: prefs.paint, decal: prefs.decal };
+    return { name: prefs.name || 'Racer', driver: prefs.driver, car: prefs.car, paint: prefs.paint, decal: prefs.decal === 'custom' ? 'none' : prefs.decal };
   }
 
   private connect(): Promise<void> {
@@ -259,7 +260,7 @@ export class Multiplayer {
       if (ex) this.removeRemote(p.id);
       const model = CAR_MODELS.find((m) => m.id === p.car) ?? CAR_MODELS[0];
       const paint = findPaint(model, p.paint);
-      const rig = buildCar(model.id, paint, (p.decal as DecalId) || 'none');
+      const rig = buildCar(model.id, paint, p.decal === 'custom' ? 'none' : (p.decal as DecalId) || 'none');
       rig.driverSlot.add(buildDriver(DRIVERS.find((d) => d.id === p.driver) ?? DRIVERS[0]));
       const label = nameSprite(p.name, p.color);
       label.position.set(0, 3.1, 0);

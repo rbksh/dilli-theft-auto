@@ -4,10 +4,11 @@
 // ground, centred between the axles.
 import * as THREE from 'three';
 import { toTexture } from '../textures';
+import { liveryTexture } from './livery';
 import { bakeVertexColored } from '../geom';
 
 export type CarModelId = 'taxi' | 'auto' | 'roadster' | 'jeep';
-export type DecalId = 'none' | 'stripes' | 'horn' | 'marigold' | 'rangoli';
+export type DecalId = 'none' | 'stripes' | 'horn' | 'marigold' | 'rangoli' | 'custom';
 
 export interface CarPaint { id: string; name: string; body: string; accent: string }
 
@@ -142,6 +143,7 @@ function kite(color: string, side: number) {
 const decalCache = new Map<DecalId, THREE.Texture>();
 export function decalTexture(id: DecalId): THREE.Texture | null {
   if (id === 'none') return null;
+  if (id === 'custom') return liveryTexture;
   if (decalCache.has(id)) return decalCache.get(id)!;
   const c = document.createElement('canvas');
   c.width = 256; c.height = 128;
