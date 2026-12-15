@@ -3,13 +3,17 @@
 import * as THREE from 'three';
 import type { MapData } from './map';
 import { terrainHeight } from './terrain';
-import { buildLanes, laneIndexAt, Lane } from './lanes';
+import { buildLanes, laneDir, laneIndexAt, lanePoint, turnLane, Lane, LaneLink } from './lanes';
 import { buildTraffic, TrafficKind } from './vehicles/models';
 import type { Obstacle } from './physics';
 import { bakeVertexColored } from './geom';
 
 interface Vehicle {
-  lane: number; s: number; v: number; vmax: number; kind: TrafficKind; obj: THREE.Group;
+  /** The lane being driven, or the curve through a junction while `turning`. */
+  path: Lane; turning: boolean;
+  /** Where to go at the end of the path, chosen on joining it. */
+  link: LaneLink | undefined;
+  s: number; v: number; vmax: number; kind: TrafficKind; obj: THREE.Group;
   x: number; z: number; yaw: number; vx: number; vz: number; stop: number; honked: number; len: number;
   lastHit: number; touch: number;
 }
@@ -83,8 +87,7 @@ export class Traffic {
 
   private spawn(fx: number, fz: number, rnd: () => number, avoid?: (x: number, z: number) => boolean) {
     for (let t = 0; t < 30; t++) {
-      const li = Math.floor(rnd() * this.lanes.length);
-      const l = this.lanes[li];
+      const l = this.lanes[Math.floor(rnd() * this.lanes.length)];
       const s = rnd() * l.len;
       const i = laneIndexAt(l, s);
       const d = Math.hypot(l.x[i] - fx, l.z[i] - fz);
@@ -99,9 +102,28 @@ export class Traffic {
       const obj = this.take(K.kind, color);
       obj.userData.color = color;
       const vmax = l.speed * (K.kind === 'auto' ? 0.85 : K.kind === 'bus' ? 0.8 : 1) * (0.85 + rnd() * 0.3);
-      this.vehicles.push({ lane: li, s, v: vmax * 0.8, vmax, kind: K.kind, obj, x: l.x[i], z: l.z[i], yaw: 0, vx: 0, vz: 0, stop: 0, honked: 0, len: K.kind === 'bus' ? 11.5 : K.kind === 'auto' ? 2.8 : 4.3, lastHit: -1e9, touch: 0 });
+      this.vehicles.push({ path: l, turning: false, link: pickLink(l, rnd), s, v: vmax * 0.8, vmax, kind: K.kind, obj, x: l.x[i], z: l.z[i], yaw: 0, vx: 0, vz: 0, stop: 0, honked: 0, len: K.kind === 'bus' ? 11.5 : K.kind === 'auto' ? 2.8 : 4.3, lastHit: -1e9, touch: 0 });
       return;
     }
+  }
+
+  /** Moves a vehicle that has run off its path onto the next one. Returns false when there is none. */
+  private advance(v: Vehicle, rnd: () => number) {
+    // Short lanes can put several junctions within one step.
+    for (let n = 0; n < 4 && v.s >= v.path.exit; n++) {
+      if (!v.link) return false;
+      const to = this.lanes[v.link.lane];
+      if (v.turning) {
+        v.s = v.link.s + (v.s - v.path.len);
+        v.path = to;
+        v.link = pickLink(to, rnd);
+      } else {
+        v.path = turnLane(v.path, Math.min(v.s, v.path.len), to, v.link);
+        v.s = 0;
+      }
+      v.turning = !v.turning;
+    }
+    return true;
   }
 
   update(dt: number, focusX: number, focusZ: number, player: { x: number; z: number; vx: number; vz: number } | null, rnd = Math.random, avoid?: (x: number, z: number) => boolean) {
@@ -119,7 +141,6 @@ export class Traffic {
       // A vehicle pinned against the player for a while gives up and leaves (no deadlocks).
       v.touch = now - v.lastHit < 250 ? v.touch + dt : 0;
       if (v.touch > 1.8) { this.release(v); this.vehicles.splice(i, 1); continue; }
-      const l = this.lanes[v.lane];
       const fx = -Math.sin(v.yaw), fz = -Math.cos(v.yaw);
       // Look ahead for the player and other traffic.
       let gap = Infinity;
@@ -132,6 +153,9 @@ export class Traffic {
       if (player) check(player.x, player.z, 4.3);
       for (const o of this.vehicles) if (o !== v && Math.abs(o.x - v.x) < 30 && Math.abs(o.z - v.z) < 30) check(o.x, o.z, o.len);
       let target = v.vmax;
+      // Slow down for the turn ahead, and stay slow through it.
+      if (v.turning) target = Math.min(target, v.path.speed);
+      else if (v.link) target = Math.min(target, Math.sqrt(v.link.v ** 2 + 6 * Math.max(0, v.path.exit - v.s)));
       if (gap < 18) target = Math.min(target, Math.max(0, (gap - 3) * 0.8));
       if (v.stop > 0) { v.stop -= dt; target = 0; }
       v.v += Math.max(-9 * dt, Math.min(3 * dt, target - v.v));
@@ -139,19 +163,9 @@ export class Traffic {
       v.honked -= dt;
       if (player && gap < 8 && v.honked <= 0 && Math.hypot(player.x - v.x, player.z - v.z) < 40) { v.honked = 3 + Math.random() * 4; this.onHonk(v.x, v.z); }
       v.s += v.v * dt;
-      if (v.s >= l.len) {
-        if (!l.next.length) { this.release(v); this.vehicles.splice(i, 1); continue; }
-        const link = l.next[Math.floor(rnd() * l.next.length)];
-        v.s = link.s + (v.s - l.len);
-        v.lane = link.lane;
-      }
-      const L = this.lanes[v.lane];
-      const k = laneIndexAt(L, v.s);
-      const k2 = Math.min(L.x.length - 1, k + 1);
-      const seg = L.cum[k2] - L.cum[k] || 1;
-      const t = Math.min(1, (v.s - L.cum[k]) / seg);
-      const nx = L.x[k] + (L.x[k2] - L.x[k]) * t, nz = L.z[k] + (L.z[k2] - L.z[k]) * t;
-      const dx = L.x[k2] - L.x[k], dz = L.z[k2] - L.z[k];
+      if (!this.advance(v, rnd)) { this.release(v); this.vehicles.splice(i, 1); continue; }
+      const [nx, nz] = lanePoint(v.path, v.s);
+      const [dx, dz] = laneDir(v.path, v.s);
       const yaw = Math.atan2(-dx, -dz);
       let dy = yaw - v.yaw;
       dy = Math.atan2(Math.sin(dy), Math.cos(dy));
@@ -190,6 +204,10 @@ export class Traffic {
 
   get count() { return this.vehicles.length; }
   positions() { return this.vehicles.map((v) => ({ x: v.x, z: v.z, kind: v.kind })); }
+}
+
+function pickLink(l: Lane, rnd: () => number): LaneLink | undefined {
+  return l.next[Math.floor(rnd() * l.next.length)];
 }
 
 function cowMesh() {

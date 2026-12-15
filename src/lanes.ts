@@ -4,12 +4,15 @@ import type { Road } from './map';
 import { ROAD_TYPE, SegmentIndex, distToSeg, segParam } from './map';
 import { offsetPolyline } from './geom';
 
-/** Where a lane can be joined: the lane and the distance along it. */
-export interface LaneLink { lane: number; s: number }
-export interface Lane { x: number[]; z: number[]; cum: number[]; len: number; next: LaneLink[]; speed: number }
+/** Where a lane can be joined: the lane, the distance along it, and a safe speed for the turn. */
+export interface LaneLink { lane: number; s: number; v: number }
+/** Vehicles leave the lane at `exit`, a little before its end, to curve through the junction. */
+export interface Lane { x: number[]; z: number[]; cum: number[]; len: number; exit: number; next: LaneLink[]; speed: number }
 
 /** Road centrelines that meet do so within this distance (metres). */
 const JOIN = 1.5;
+/** Room left between the edge of a crossing road and the start of a turn. */
+const CLEARANCE = 3;
 
 /** Index of the polyline segment containing distance s. */
 export function laneIndexAt(l: { cum: number[] }, s: number) {
@@ -26,6 +29,36 @@ export function laneDir(l: Lane, s: number): [number, number] {
   return [dx / L, dz / L];
 }
 
+export function lanePoint(l: Lane, s: number): [number, number] {
+  const i = laneIndexAt(l, s);
+  const t = Math.max(0, Math.min(1, (s - l.cum[i]) / (l.cum[i + 1] - l.cum[i] || 1)));
+  return [l.x[i] + (l.x[i + 1] - l.x[i]) * t, l.z[i] + (l.z[i + 1] - l.z[i]) * t];
+}
+
+/** Cumulative length along a polyline. */
+function lengths(x: number[], z: number[]) {
+  const cum = [0];
+  for (let i = 1; i < x.length; i++) cum.push(cum[i - 1] + Math.hypot(x[i] - x[i - 1], z[i] - z[i - 1]));
+  return cum;
+}
+
+/** A short curved lane that carries a vehicle from distance s on one lane onto a linked lane. */
+export function turnLane(from: Lane, s: number, to: Lane, link: LaneLink): Lane {
+  const [x0, z0] = lanePoint(from, s), [x3, z3] = lanePoint(to, link.s);
+  const [ax, az] = laneDir(from, s), [bx, bz] = laneDir(to, link.s);
+  // Bezier handles that approximate an arc: longer the more the turn doubles back.
+  const h = Math.hypot(x3 - x0, z3 - z0) * (0.36 + 0.3 * Math.max(0, -(ax * bx + az * bz)));
+  const x: number[] = [], z: number[] = [], n = 10;
+  for (let i = 0; i <= n; i++) {
+    const t = i / n, u = 1 - t;
+    const c0 = u * u * u, c1 = 3 * u * u * t, c2 = 3 * u * t * t, c3 = t * t * t;
+    x.push(c0 * x0 + c1 * (x0 + ax * h) + c2 * (x3 - bx * h) + c3 * x3);
+    z.push(c0 * z0 + c1 * (z0 + az * h) + c2 * (z3 - bz * h) + c3 * z3);
+  }
+  const cum = lengths(x, z), len = cum[n];
+  return { x, z, cum, len, exit: len, next: [link], speed: link.v };
+}
+
 function reversed(p: number[]) {
   const o: number[] = [];
   for (let i = p.length - 2; i >= 0; i -= 2) o.push(p[i], p[i + 1]);
@@ -33,7 +66,7 @@ function reversed(p: number[]) {
 }
 
 /** A lane together with the centreline it was offset from (vertex for vertex). */
-interface Source { lane: Lane; centre: number[] }
+interface Source { lane: Lane; centre: number[]; half: number }
 
 export function buildLanes(roads: Road[]): Lane[] {
   const sources: Source[] = [];
@@ -43,12 +76,12 @@ export function buildLanes(roads: Road[]): Lane[] {
     const speed = r.t <= 2 ? 13 : r.t === 3 ? 11 : 8;
     const add = (centre: number[], off: number) => {
       const q = off ? offsetPolyline(centre, off) : centre;
-      const x: number[] = [], z: number[] = [], cum: number[] = [0];
+      const x: number[] = [], z: number[] = [];
       for (let i = 0; i < q.length; i += 2) { x.push(q[i]); z.push(q[i + 1]); }
-      for (let i = 1; i < x.length; i++) cum.push(cum[i - 1] + Math.hypot(x[i] - x[i - 1], z[i] - z[i - 1]));
+      const cum = lengths(x, z), len = cum[cum.length - 1];
       // Short pieces stay in: they are often the link between two junctions.
-      if (cum[cum.length - 1] < 1) return;
-      sources.push({ lane: { x, z, cum, len: cum[cum.length - 1], next: [], speed }, centre });
+      if (len < 1) return;
+      sources.push({ lane: { x, z, cum, len, exit: len, next: [], speed }, centre, half: r.w / 2 });
     };
     // Keep left: offset to the left of travel (negative = left).
     if (r.o === 1) add(r.p, r.w > 9 ? -r.w / 4 : 0);
@@ -73,23 +106,29 @@ function linkLanes(sources: Source[]) {
       owner.push({ lane, seg: i / 2 });
     }
   });
-  for (const { lane: from, centre } of sources) {
+  for (const { lane: from, centre, half } of sources) {
     const ex = centre[centre.length - 2], ez = centre[centre.length - 1];
     const [d1x, d1z] = laneDir(from, from.len);
+    let widest = half;
     index.query(ex, ez, JOIN, (id) => {
       const ax = index.ax[id], az = index.az[id], bx = index.bx[id], bz = index.bz[id];
       if (distToSeg(ex, ez, ax, az, bx, bz) > JOIN) return;
       const { lane, seg } = owner[id];
       const to = sources[lane].lane;
-      const s = to.cum[seg] + (to.cum[seg + 1] - to.cum[seg]) * segParam(ex, ez, ax, az, bx, bz);
+      const at = to.cum[seg] + (to.cum[seg + 1] - to.cum[seg]) * segParam(ex, ez, ax, az, bx, bz);
       // Nothing left to drive: this is the lane's own far end.
-      if (to.len - s < JOIN * 2 && s > 0) return;
+      if (to.len - at < JOIN * 2 && at > 0) return;
+      // Join clear of the junction, however much lane is left beyond it.
+      const s = at + Math.min(half + CLEARANCE, (to.len - at) * 0.45);
       // The same spot can match through both segments either side of a vertex, or through several cells.
       if (from.next.some((n) => n.lane === lane && Math.abs(n.s - s) < JOIN * 2)) return;
       // Skip immediate U-turns.
-      const [d2x, d2z] = laneDir(to, s);
-      if (d1x * d2x + d1z * d2z < -0.6) return;
-      from.next.push({ lane, s });
+      const [d2x, d2z] = laneDir(to, at);
+      const cos = d1x * d2x + d1z * d2z;
+      if (cos < -0.6) return;
+      widest = Math.max(widest, sources[lane].half);
+      from.next.push({ lane, s, v: 4.5 + 8.5 * Math.max(0, cos) ** 2 });
     });
+    from.exit = from.len - Math.min(widest + CLEARANCE, from.len * 0.45);
   }
 }
